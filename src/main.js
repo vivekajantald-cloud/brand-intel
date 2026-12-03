@@ -54,12 +54,12 @@ const NAV = [
   { id: "molecules", label: "Molecules" },
   { id: "forms", label: "Formulations" },
   { id: "map", label: "Molecule - Team Roster" },
+  { id: "issues", label: "Issues" },
 ];
 // tucked into fly-out groups
 const GROUPS = [
   { id: "data", label: "Data", items: [
     { id: "table", label: "Full table", desc: "Every SKU, one row per ingredient" },
-    { id: "issues", label: "Issues", desc: "Fix what couldn't be split cleanly" },
     { id: "report", label: "Report", desc: "Team moves, price changes, new and retired SKUs" },
     { id: "lists", label: "Lists", desc: "Upload and finalise the product lists" },
     { id: "fill", label: "Fill with AI", desc: "Download missing info, fill it with an AI tool, upload it back" }] },
