@@ -16,5 +16,8 @@ export const ACTION_LABELS = {
   "report.download": "Downloaded a monthly report", "fill.download": "Downloaded a fill-in file", "fill.import": "Imported filled-in info", "brandinfo.save": "Saved brand info", "brandinfo.clear": "Cleared brand info",
   "field.add": "Added a brand field", "field.edit": "Changed a brand field", "field.archive": "Archived a brand field", "field.restore": "Restored a brand field", "field.delete": "Deleted a brand field",
   "molecule.merge": "Merged molecule names", "molecule.unmerge": "Undid a molecule merge", "molecule.rename": "Renamed a molecule", "molecule.reset": "Reset a molecule",
+  "molecule.download": "Downloaded the molecule list", "molecule.spelling.check": "Ran the spelling check", "molecule.spelling.accept": "Accepted a spelling correction",
+  "molecule.spelling.keep": "Kept a molecule spelling", "molecule.spelling.edit": "Typed a molecule spelling", "molecule.spelling.undo": "Undid a spelling decision",
+  "molecule.spelling.fill": "Downloaded the spelling fill-in file", "molecule.spelling.import": "Imported the spelling fill-in file",
 };
 export const actionLabel = a => ACTION_LABELS[a] || a;
