@@ -13,12 +13,13 @@ export function book(sheets) {
 const priceCols = (p, on) => on ? { "GST Rate": p.gstrate ?? p.gst_rate, "GST": p.gst, "PTS (excl. GST)": p.pts, "PTR (excl. GST)": p.ptr, "MRP (incl. GST)": p.mrp } : {};
 
 // rows for the Ingredients sheet / Full table from a live edition
-export function liveIngredientRows(products, prices, filter = () => true) {
+// molName(key) → corrected / merged molecule name, or null to keep the text from the list
+export function liveIngredientRows(products, prices, filter = () => true, molName = () => null) {
   const out = [];
   for (const p of products) p.items.forEach((i, n) => {
     if (!filter(i)) return;
     out.push({ "Product ID": p.id, "Brand": p.brand, "Formulation": p.form, "Release / type": p.release, "Strength": p.strength, "Pack Size": p.pack, "Pack note": p.packNote,
-      "Division": p.division, "SAP Product Code": p.sap, "Category": p.category, "Segment": p.segment, "HSN Code": p.hsn, "Ingredient #": n + 1, "Ingredient": i.name,
+      "Division": p.division, "SAP Product Code": p.sap, "Category": p.category, "Segment": p.segment, "HSN Code": p.hsn, "Ingredient #": n + 1, "Ingredient": (i.key && molName(i.key)) || i.name, "Ingredient (as in list)": i.name,
       "Ingredient Strength": i.strength, "Role": i.role, "Blend group": i.blend || "", "Ingredient (standard name)": i.key, "Source text": i.source,
       "Original SKU name": p.packName, "Formulation word in SKU name": p.formCode, "Pack config": p.packcfg,
       "Review status": p.issues.some(x => !x.ok) ? "Open issue" : p.edited ? "Edited" : "OK", "Pack size check": (p.notes || []).map(n => n.msg).join("; "), ...priceCols(p, prices) });
@@ -26,10 +27,10 @@ export function liveIngredientRows(products, prices, filter = () => true) {
   return out;
 }
 
-function liveSheets(ed, prices) {
+function liveSheets(ed, prices, molName) {
   const { res, prov, cmp, edition } = ed, ps = res.products, ids = prov.ids;
   return ([
-    ["Ingredients", liveIngredientRows(ps, prices)],
+    ["Ingredients", liveIngredientRows(ps, prices, undefined, molName)],
     ["Products", ps.map(p => ({ "Product ID": p.id, "Brand": p.brand, "Formulation": p.form, "Formulation word in SKU name": p.formCode, "Release / type": p.release, "Strength": p.strength, "Pack Size": p.pack, "Pack note": p.packNote, "Division": p.division, "SAP Product Code": p.sap, "Category": p.category, "Segment": p.segment, "Ingredients": p.items.length, "Original SKU name": p.packName, "Composition": p.comp, "Merged duplicate rows": (p.mergedFrom || []).map(m => `row ${m.row} (MRP ${m.mrp})`).join("; "), ...priceCols(p, prices) }))],
     ["Issues", res.issues.map(i => ({ "Excel row": i.row, "Type": TYPES[i.type], "Status": i.ok ? "Marked OK" : "Open", "SKU name": i.packName, "SAP": i.sap, "Detail": i.msg }))
       .concat((res.notes || []).map(n => ({ "Excel row": n.row, "Type": PACK_LABEL, "Status": "Highlight", "SKU name": n.packName, "SAP": n.sap, "Detail": n.msg })))],
@@ -58,7 +59,7 @@ export const saveBook = (wb, name) => XLSX.writeFile(wb, name);
 // Columns that stay visible in the app but are left out of the downloaded Excel.
 export const HIDE_IN_DOWNLOAD = new Set(["Pack note", "SAP Product Code", "HSN Code", "Blend group", "Source text", "Original SKU name",
   "Review status", "Pack size check", "GST Rate", "GST", "PTS (excl. GST)", "PTR (excl. GST)", "MRP (incl. GST)", "Pack config",
-  "Ingredient (standard name)"]);
+  "Ingredient (standard name)", "Ingredient (as in list)"]);
 
 const C = { head: "FF5B21B6", headTxt: "FFFFFFFF", band: "FFF5F3FF", line: "FFE6E3F0", ink: "FF1E1B2E", mut: "FF6B6885",
   okBg: "FFDCFCE7", okTx: "FF15803D", badBg: "FFFFEDD5", badTx: "FFEA580C", amberBg: "FFFEF9C3", amberTx: "FF854D0E", idTx: "FF5B21B6" };
@@ -96,11 +97,11 @@ function addSheet(wb, name, rows, freezeCols = 0, hide = HIDE_IN_DOWNLOAD) {
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } };
 }
 
-export async function liveStyledWorkbook(ed, prices) {
+export async function liveStyledWorkbook(ed, prices, molName) {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = "Brand Intel"; wb.created = new Date();
-  for (const [name, rows] of liveSheets(ed, prices)) addSheet(wb, name, rows, name === "Ingredients" || name === "Products" ? 2 : 0);
+  for (const [name, rows] of liveSheets(ed, prices, molName)) addSheet(wb, name, rows, name === "Ingredients" || name === "Products" ? 2 : 0);
   return wb;
 }
 
