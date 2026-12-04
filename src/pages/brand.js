@@ -1,16 +1,16 @@
-// One brand: Overview · Composition · Packs & prices · Brand info · History
+// One brand: Composition · SKUs & prices · Brand info · History (compact header, nothing repeated across tabs)
 import { $, $$, esc, toast, fmtDateTime } from "../ui.js";
 import { catalog, completeness, activeFields, getValue, saveValues, isFilled, brandEditions, fieldHistory } from "../brands.js";
-import { fieldInput, readInput, showValue, plainValue, ring } from "../fieldui.js";
+import { fieldInput, readInput, showValue, plainValue } from "../fieldui.js";
 import { labelOf } from "../edition.js";
 
-const TABS = [["overview", "Overview"], ["composition", "Composition"], ["packs", "SKUs & prices"], ["info", "Brand info"], ["history", "History"]];
+const TABS = [["composition", "Composition"], ["packs", "SKUs & prices"], ["info", "Brand info"], ["history", "History"]];
 const money = v => v == null || v === "" ? "—" : "₹" + Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const packLabel = p => [p.strength, p.pack].filter(Boolean).join(" · ") || p.pack_name;
 
 export async function renderBrand(view, me, params) {
   const name = params.get("b") || "";
-  let tab = TABS.some(t => t[0] === params.get("t")) ? params.get("t") : "overview";
+  let tab = TABS.some(t => t[0] === params.get("t")) ? params.get("t") : "composition";
   view.innerHTML = `<div class="panel empty"><p class="mut">Loading ${esc(name)}…</p></div>`;
   let c; try { c = await catalog(); } catch (e) { view.innerHTML = `<div class="panel empty"><p class="bad">${esc(e.message)}</p></div>`; return; }
   const b = c.brands.find(x => x.name === name);
@@ -20,53 +20,28 @@ export async function renderBrand(view, me, params) {
   const draw = () => {
     const comp = completeness(c, b);
     view.innerHTML = `<p class="crumb"><a href="#/brands">Brands</a> › ${esc(b.name)}</p>
-    <section class="bhero">
+    <section class="bhero slim">
       <div class="bh-main">
-        <div class="chips">${b.divisions.map(d => `<span>${esc(d)}</span>`).join("")}${b.forms.map(f => `<span>${esc(f)}</span>`).join("")}${b.openIssues ? `<span class="o">${b.openIssues} open issue${b.openIssues > 1 ? "s" : ""}</span>` : `<span class="y">All clear</span>`}</div>
-        <h1>${esc(b.name)}</h1>
+        <div class="bh-row"><h1>${esc(b.name)}</h1>
+          <div class="chips">${b.divisions.map(d => `<span>${esc(d)}</span>`).join("")}${b.forms.map(f => `<span>${esc(f)}</span>`).join("")}${b.openIssues ? `<a class="o" href="#/issues">${b.openIssues} open issue${b.openIssues > 1 ? "s" : ""}</a>` : `<span class="y">All clear</span>`}</div></div>
         <p>${b.mols.length ? esc(b.mols.map(m => m.name).join(" + ")) : "No active molecules listed"}</p>
       </div>
-      <div class="bh-side">${ring(comp.pct, 92, `${comp.filled}/${comp.total}`)}<span>Brand info filled</span></div>
-      <div class="blister bh-pack" style="--cols:${Math.min(4, Math.max(2, b.packs.length))}" aria-hidden="true">${b.packs.slice(0, 8).map((p, i) => `<i class="${i % 2 ? "" : "y"}"></i>`).join("")}</div>
+      <button class="bh-info" data-t="info" title="Brand info filled — open Brand info"><span>Info</span><b>${comp.filled}/${comp.total}</b><i><em style="width:${comp.pct}%"></em></i></button>
     </section>
     <nav class="tabs" role="tablist" aria-label="Brand sections">${TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? "on" : ""}" data-t="${k}">${l}${k === "info" && comp.missingReq.length ? ` <span class="dot" aria-label="${comp.missingReq.length} required missing"></span>` : ""}</button>`).join("")}</nav>
     <div id="tab"></div>`;
     $$("[data-t]").forEach(x => x.onclick = () => { tab = x.dataset.t; editing = null; history.replaceState(null, "", `#/brand?b=${encodeURIComponent(b.name)}&t=${tab}`); draw(); });
     const el = $("#tab");
-    if (tab === "overview") overview(el, comp);
-    else if (tab === "composition") composition(el);
+    if (tab === "composition") composition(el);
     else if (tab === "packs") packs(el);
     else if (tab === "info") info(el);
     else historyTab(el);
   };
 
-  // ---------- Overview ----------
-  function overview(el, comp) {
-    const mf = activeFields(c.fields, "molecule").slice(0, 2), bf = activeFields(c.fields, "brand");
-    el.innerHTML = `<div class="ov3">
-      <section class="panel pad"><h2>What's inside</h2>
-        ${b.mols.map((m, i) => `<a class="molcard ${i % 2 ? "v" : "y"}" href="#/molecule?k=${encodeURIComponent(m.key)}">
-          <div class="mc-top"><b>${esc(m.name)}</b><span>${esc(m.strengths.join(" · "))}</span></div>
-          ${mf.map(f => `<div class="mc-f"><small>${esc(f.label)}</small>${showValue(f, getValue(c.values, "molecule", m.key, f.id)?.value)}</div>`).join("")}</a>`).join("") || `<p class="mut">No active molecules in this brand's composition.</p>`}
-        ${b.mols.length ? `<p class="mut small">Molecule details are filled once and show on every brand that contains it.</p>` : ""}
-      </section>
-      <section class="panel pad"><h2>SKUs</h2>
-        ${b.packs.map(p => `<div class="packrow"><div><b>${esc(packLabel(p))}</b><small>${esc(p.product_id)} · SAP ${esc(p.sap)}</small></div><div class="pr">${money(p.mrp)}<small>MRP</small></div></div>`).join("")}
-        <div class="mini2"><span>In the list since<b id="since">…</b></span><span>Open issues<b>${b.openIssues || "None"}</b></span></div>
-      </section>
-      <section class="panel pad infocard"><div class="ic-head">${ring(comp.pct, 64)}<div><h2>Brand info</h2><span class="mut small">${comp.filled} of ${comp.total} filled</span></div></div>
-        ${bf.slice(0, 4).map(f => `<div class="kv"><small>${esc(f.label)}</small><div>${showValue(f, getValue(c.values, "brand", b.name, f.id)?.value)}</div></div>`).join("")}
-        ${comp.missingReq.length ? `<div class="msg a">${comp.missingReq.length} required field${comp.missingReq.length > 1 ? "s" : ""} still empty</div>` : ""}
-        <button class="btn pri wide" id="goInfo">${comp.missingReq.length ? "Fill missing info" : "Open brand info"}</button>
-      </section></div>`;
-    $("#goInfo").onclick = () => { tab = "info"; history.replaceState(null, "", `#/brand?b=${encodeURIComponent(b.name)}&t=info`); draw(); };
-    brandEditions(b.name, b.packs.map(p => p.product_id)).then(({ rows }) => { const s = $("#since"); if (s) s.textContent = rows.length ? labelOf(rows[0].edition_date) : "—"; }).catch(() => {});
-  }
-
   // ---------- Composition ----------
   function composition(el) {
     el.innerHTML = b.packs.map(p => `<section class="panel pad compbox">
-      <div class="dethead"><div><h2>${esc(packLabel(p))}</h2><span class="mut small">${esc(p.product_id)} · ${esc(p.pack_name)}${p.form ? " · " + esc(p.form) : ""}</span></div>${p.openIssues ? `<a class="chip c" href="#/issues">${p.openIssues} open issue${p.openIssues > 1 ? "s" : ""}</a>` : ""}</div>
+      <div class="dethead"><div><h2>${esc(packLabel(p))} <small class="mut mono">${esc(p.product_id)}</small></h2></div>${p.openIssues ? `<a class="chip c" href="#/issues">${p.openIssues} open issue${p.openIssues > 1 ? "s" : ""}</a>` : ""}</div>
       <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Ingredient as written</th><th>Molecule</th><th>Strength</th><th>Role</th></tr></thead><tbody>
       ${p.items.map(it => `<tr><td class="mut">${it.n}</td><td>${esc(it.name)}${it.blend ? ` <span class="chip n">${esc(it.blend)}</span>` : ""}</td>
         <td>${it.mol ? `<a href="#/molecule?k=${encodeURIComponent(it.mol)}">${esc(c.molRow.get(it.mol)?.name || it.mol)}</a>` : `<span class="mut">—</span>`}</td>
@@ -77,9 +52,14 @@ export async function renderBrand(view, me, params) {
 
   // ---------- Packs & prices ----------
   function packs(el) {
-    el.innerHTML = `<section class="panel"><div class="scroll"><table class="stack"><thead><tr><th>Product ID</th><th>SAP</th><th>Strength</th><th>SKU</th><th>Division</th><th>Category</th><th class="n">PTS</th><th class="n">PTR</th><th class="n">MRP</th><th class="n">GST</th></tr></thead><tbody>
+    // Division / Category: shown once above the table when every SKU has the same value; a column only when they differ
+    const uniq = f => [...new Set(b.packs.map(f).map(v => v || ""))];
+    const divs = uniq(p => p.division), cats = uniq(p => [p.category, p.segment].filter(Boolean).join(" · "));
+    const divCol = divs.length > 1, catCol = cats.length > 1;
+    const shared = [!divCol && divs[0] ? `Division <b>${esc(divs[0])}</b>` : "", !catCol && cats[0] ? `Category <b>${esc(cats[0])}</b>` : ""].filter(Boolean).join(" · ");
+    el.innerHTML = `${shared ? `<p class="mut small" style="margin:0 0 8px">${shared}</p>` : ""}<section class="panel"><div class="scroll"><table class="stack"><thead><tr><th>Product ID</th><th>SAP</th><th>Strength</th><th>SKU</th>${divCol ? "<th>Division</th>" : ""}${catCol ? "<th>Category</th>" : ""}<th class="n">PTS</th><th class="n">PTR</th><th class="n">MRP</th><th class="n">GST</th></tr></thead><tbody>
       ${b.packs.map(p => `<tr><td class="mono">${esc(p.product_id)}${p.openIssues ? ` <span class="chip c">${p.openIssues}</span>` : ""}</td><td class="mono">${esc(p.sap)}</td><td>${esc(p.strength || "—")}</td><td>${esc(p.pack || "—")}${p.pack_note ? `<br><span class="chip y">${esc(p.pack_note)}</span>` : ""}</td>
-        <td>${esc(p.division || "")}</td><td>${esc([p.category, p.segment].filter(Boolean).join(" · "))}</td><td class="n">${money(p.pts)}</td><td class="n">${money(p.ptr)}</td><td class="n"><b>${money(p.mrp)}</b></td><td class="n">${p.gst_rate != null ? esc(p.gst_rate) + "%" : "—"}</td></tr>`).join("")}
+        ${divCol ? `<td>${esc(p.division || "")}</td>` : ""}${catCol ? `<td>${esc([p.category, p.segment].filter(Boolean).join(" · "))}</td>` : ""}<td class="n">${money(p.pts)}</td><td class="n">${money(p.ptr)}</td><td class="n"><b>${money(p.mrp)}</b></td><td class="n">${p.gst_rate != null ? esc(p.gst_rate) + "%" : "—"}</td></tr>`).join("")}
       </tbody></table></div></section>
       <p class="mut small">Prices are from the ${esc(c.edition.label)} list. Price changes over time are on the History tab.</p>`;
   }
@@ -87,7 +67,7 @@ export async function renderBrand(view, me, params) {
   // ---------- Brand info (edit in place) ----------
   function sectionsList() {
     const out = [];
-    out.push({ key: "brand", title: "Brand", sub: "Applies to " + b.name, level: "brand", entity: b.name, fields: activeFields(c.fields, "brand") });
+    out.push({ key: "brand", title: "Brand", sub: "", level: "brand", entity: b.name, fields: activeFields(c.fields, "brand") });
     for (const m of b.mols) out.push({ key: "m:" + m.key, title: m.name, sub: `Molecule · shared by ${c.molecules.get(m.key)?.brands.size || 1} brand${(c.molecules.get(m.key)?.brands.size || 1) > 1 ? "s" : ""}`, level: "molecule", entity: m.key, fields: activeFields(c.fields, "molecule"), link: `#/molecule?k=${encodeURIComponent(m.key)}` });
     for (const p of b.packs) out.push({ key: "p:" + p.product_id, title: packLabel(p), sub: `SKU · ${p.product_id}`, level: "pack", entity: p.product_id, fields: activeFields(c.fields, "pack") });
     return out.filter(s => s.fields.length);
@@ -98,7 +78,7 @@ export async function renderBrand(view, me, params) {
     el.innerHTML = `<div class="infogrid">${secs.map(s => {
       const vals = s.fields.map(f => getValue(c.values, s.level, s.entity, f.id)), done = vals.filter(v => isFilled(v?.value)).length, ed = editing === s.key;
       return `<section class="panel pad isec ${ed ? "editing" : ""}" data-sec="${esc(s.key)}">
-        <div class="dethead"><div><span class="lvl ${s.level}">${s.level === "brand" ? "Brand" : s.level === "molecule" ? "Molecule" : "SKU"}</span><h2>${s.link ? `<a href="${s.link}">${esc(s.title)}</a>` : esc(s.title)}</h2><span class="mut small">${esc(s.sub)} · ${done}/${s.fields.length} filled</span></div>
+        <div class="dethead"><div><span class="lvl ${s.level}">${s.level === "brand" ? "Brand" : s.level === "molecule" ? "Molecule" : "SKU"}</span><h2>${s.link ? `<a href="${s.link}">${esc(s.title)}</a>` : esc(s.title)}</h2><span class="mut small">${s.sub ? esc(s.sub) + " · " : ""}${done}/${s.fields.length} filled</span></div>
           ${ed ? "" : `<button class="btn sm" data-edit="${esc(s.key)}">Edit</button>`}</div>
         ${ed ? `<form class="iform" data-form="${esc(s.key)}">${s.fields.map((f, i) => `<label class="fld"><span>${esc(f.label)}${f.required ? ` <em class="req">required</em>` : ""}</span>${fieldInput(f, vals[i]?.value, `f_${i}`)}${f.help ? `<small class="mut">${esc(f.help)}</small>` : ""}</label>`).join("")}
             ${s.level === "molecule" ? `<p class="note">Changes here show on every brand containing ${esc(s.title)}.</p>` : ""}
