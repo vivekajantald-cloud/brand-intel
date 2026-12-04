@@ -146,17 +146,15 @@ Rules:
 7. If you are not sure, leave "${SP_COL}" empty and write "Not sure" in Source. Do not guess.
 8. Return the same Excel file (same sheet, same rows, same columns) for download.`;
 
+// one sheet only: the sheet that is filled in and uploaded back (the AI prompt is copied to the clipboard instead)
 export function spellingFillSheets(c, rows) {
-  return [
-    ["Spelling", rows.map(m => ({ [SP_ID]: m.key, "Molecule (as in the app)": m.name, "Example brands": [...m.brands].slice(0, 4).join(", "), [SP_COL]: "", "Source": "", "Confidence (High / Medium / Low)": "" }))],
-    ["Instructions", [{ "How to use": "1. Upload this file to your AI tool with the prompt below." }, { "How to use": "2. Download the filled file it returns." }, { "How to use": "3. In Brand Intel open Molecules › Spelling check › Upload filled file. You'll see a preview before anything is saved." }, { "How to use": "" }, ...SP_PROMPT.split("\n").map(l => ({ "How to use": l }))]],
-  ];
+  return [["Spelling", rows.map(m => ({ [SP_ID]: m.key, "Molecule (as in the app)": m.name, "Example brands": [...m.brands].slice(0, 4).join(", "), [SP_COL]: "", "Source": "", "Confidence (High / Medium / Low)": "" }))]];
 }
 
 // → [{ kind: 'same'|'change'|'empty'|'problem', key, name, value, source, conf, msg }]
 export function readSpellingFile(c, data) {
   const wb = XLSX.read(data, { type: "array" });
-  const sn = Object.keys(wb.Sheets).find(n => n.toLowerCase() === "spelling");
+  const names = Object.keys(wb.Sheets), sn = names.find(n => n.toLowerCase() === "spelling") || (names.length === 1 ? names[0] : null);
   if (!sn) throw new Error("This file has no “Spelling” sheet. Use the fill-in file downloaded from Spelling check.");
   const aoa = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: "", raw: false });
   const head = (aoa[0] || []).map(h => String(h).trim().toLowerCase());

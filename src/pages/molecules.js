@@ -6,7 +6,7 @@ import { fmtDateTime } from "../ui.js";
 import { supabase } from "../supabase.js";
 import { logEvent } from "../log.js";
 import { styledWorkbook, saveStyled } from "../exports.js";
-import { loadSpelling, effectiveStatus, needsCheck, runCheck, acceptSuggestion, keepAsIs, editSpelling, undoDecision, spellingFillSheets, readSpellingFile, applySpellingFile } from "../spelling.js";
+import { loadSpelling, effectiveStatus, needsCheck, runCheck, acceptSuggestion, keepAsIs, editSpelling, undoDecision, spellingFillSheets, readSpellingFile, applySpellingFile, SP_PROMPT } from "../spelling.js";
 
 const SP_LABEL = { correct: "Correct", kept: "Kept as is", accepted: "Accepted", edited: "Edited", suggested: "Suggested", notfound: "Not found", unchecked: "Not checked" };
 const SP_CHIP = { correct: "g", kept: "g", accepted: "g", edited: "g", suggested: "a", notfound: "c", unchecked: "a" };
@@ -137,11 +137,13 @@ export async function renderMolecules(view, me) {
           checking = false; sp = await loadSpelling(); logEvent("molecule.spelling.check", null, null, { checked: r.done, failed: r.failed });
           toast(r.failed ? `Checked ${r.done - r.failed}; ${r.failed} couldn't be reached — run again` : `Checked ${r.done} molecules`, r.failed ? "bad" : ""); draw();
         };
-        $("#spFill").onclick = () => dialog({ title: "Spelling fill-in file", body: "For names the automatic check can't confirm. Your AI tool fills the Indian Pharmacopoeia / INN spelling; you upload it back and approve each one.",
+        $("#spFill").onclick = () => dialog({ title: "Spelling fill-in file", body: "One sheet, <b>Spelling</b>. Fill only <b>Correct spelling (IP / INN)</b>, Source and Confidence, then upload the same file back. The AI prompt is copied to your clipboard when you download — paste it into your AI tool with the file.",
           fields: [{ name: "w", label: "Molecules to include", type: "select", value: "nf", options: [{ value: "nf", label: `Not found · ${n(["notfound"])}` }, { value: "nfu", label: `Not found + not checked · ${n(["notfound", "unchecked"])}` }, { value: "all", label: `All molecules · ${withSt.length}` }] }], ok: "Download",
           onOk: async v => { const pick = withSt.filter(x => v.w === "all" || (v.w === "nfu" ? ["notfound", "unchecked"] : ["notfound"]).includes(x.st)).map(x => x.m);
             if (!pick.length) throw new Error("No molecules in that group.");
-            await saveStyled(await styledWorkbook(spellingFillSheets(c, pick), { Spelling: 2 }), `Brand_Intel_spelling_fill_${c.edition.label.replace(/ /g, "")}.xlsx`); logEvent("molecule.spelling.fill", null, null, { rows: pick.length }); } });
+            try { await navigator.clipboard.writeText(SP_PROMPT); } catch {}
+            await saveStyled(await styledWorkbook(spellingFillSheets(c, pick), { Spelling: 2 }), `Brand_Intel_spelling_fill_${c.edition.label.replace(/ /g, "")}.xlsx`); logEvent("molecule.spelling.fill", null, null, { rows: pick.length });
+            toast(`Downloaded ${pick.length} molecules · AI prompt copied`); } });
         $("#spUp").onclick = () => $("#spFi").click();
         $("#spFi").onchange = async e => {
           const f = e.target.files[0]; e.target.value = ""; if (!f) return;
