@@ -32,7 +32,7 @@ export async function renderBrands(view, me, params, mode = "division") {
   const matchQ = r => { const q = S.q.trim().toLowerCase(); return !q || r.b.name.toLowerCase().includes(q) || r.b.mols.some(m => m.name.toLowerCase().includes(q)) || r.b.packs.some(p => String(p.sap).includes(q) || p.product_id.toLowerCase().includes(q)); };
 
   const draw = () => {
-    const missingN = rows.filter(r => r.comp.missingReq.length).length, issuesN = rows.filter(r => r.b.openIssues).length;
+    const missingN = rows.filter(r => r.comp.missingReq.length).length, issuesN = rows.filter(r => r.b.openIssues).length, issuesSum = rows.reduce((a, r) => a + (r.b.openIssues || 0), 0);
     view.innerHTML = `<div class="fpage">
       <div class="bhead">
         <div class="bt"><h1>${byForm ? "Formulations" : "Brands"}</h1><p class="mut">${c.brands.length} brands · ${rows.reduce((a, r) => a + r.b.packs.length, 0)} SKUs · ${divs.length} ${G.many.toLowerCase()} · ${esc(c.edition.label)} list</p></div>
@@ -40,7 +40,7 @@ export async function renderBrands(view, me, params, mode = "division") {
           <input type="search" id="q" placeholder="Search brand, molecule, SAP or FL-ID" value="${esc(S.q)}" aria-label="Search brands">
           <select id="form" aria-label="${byForm ? "Division" : "Formulation"}"><option value="">${G.otherAll}</option>${forms.map(d => `<option ${d === S.form ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
           <select id="sort" aria-label="Sort"><option value="name">A–Z</option><option value="least">Least filled first</option><option value="SKUs">Most SKUs</option></select>
-          <div class="seg" role="group" aria-label="Show"><button class="btn sm" data-show="all">All</button><button class="btn sm warnbtn" data-show="missing">Missing info · ${missingN}</button><button class="btn sm" data-show="issues">Open issues · ${issuesN}</button></div>
+          <div class="seg" role="group" aria-label="Show"><button class="btn sm" data-show="all">All</button><button class="btn sm warnbtn" data-show="missing">Missing info · ${missingN}</button><button class="btn sm" data-show="issues" title="Open issues across all SKUs, and how many brands they are in">Open issues · ${issuesSum}${issuesSum ? ` in ${issuesN} brand${issuesN === 1 ? "" : "s"}` : ""}</button></div>
         </div>
       </div>
       <section class="panel fcard" id="body"></section></div>`;
@@ -59,7 +59,7 @@ export async function renderBrands(view, me, params, mode = "division") {
     const el = $("#body");
     const stats = divs.map(d => { const rs = rows.filter(r => groupsOf(r.b).includes(d) && pass(r)); const all = rows.filter(r => groupsOf(r.b).includes(d));
       const tot = all.reduce((a, r) => a + r.comp.total, 0), fil = all.reduce((a, r) => a + r.comp.filled, 0);
-      return { d, n: rs.length, packs: rs.reduce((a, r) => a + r.b.packs.filter(p => skuIn(p, d)).length, 0), pct: tot ? Math.round(100 * fil / tot) : 0, issues: all.filter(r => r.b.openIssues).length, missing: all.filter(r => r.comp.missingReq.length).length };
+      return { d, n: rs.length, packs: rs.reduce((a, r) => a + r.b.packs.filter(p => skuIn(p, d)).length, 0), pct: tot ? Math.round(100 * fil / tot) : 0, issues: all.reduce((a, r) => a + (r.b.openIssues || 0), 0), missing: all.filter(r => r.comp.missingReq.length).length };
     }).filter(x => x.n);
     const cols = stats.length > 20 ? 6 : stats.length > 12 ? 5 : 4;
     el.innerHTML = `<div class="dethead fhead"><div><h2>${G.many}</h2><span class="mut small">${S.show === "missing" ? `Brands still missing required info, by ${G.one}.` : S.show === "issues" ? `Brands with open issues, by ${G.one}.` : `Click a ${G.one} to see its brands.`}</span></div></div>
