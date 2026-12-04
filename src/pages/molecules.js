@@ -6,7 +6,7 @@ import { fmtDateTime } from "../ui.js";
 import { supabase } from "../supabase.js";
 import { logEvent } from "../log.js";
 import { styledWorkbook, saveStyled } from "../exports.js";
-import { loadSpelling, effectiveStatus, needsCheck, runCheck, acceptSuggestion, keepAsIs, editSpelling, undoDecision, spellingFillSheets, readSpellingFile, applySpellingFile, SP_PROMPT } from "../spelling.js";
+import { findExisting, loadSpelling, effectiveStatus, needsCheck, runCheck, acceptSuggestion, keepAsIs, editSpelling, undoDecision, spellingFillSheets, readSpellingFile, applySpellingFile, SP_PROMPT } from "../spelling.js";
 
 const SP_LABEL = { correct: "Correct", kept: "Kept as is", accepted: "Accepted", edited: "Edited", suggested: "Suggested", notfound: "Not found", unchecked: "Not checked" };
 const SP_CHIP = { correct: "g", kept: "g", accepted: "g", edited: "g", suggested: "a", notfound: "c", unchecked: "a" };
@@ -57,12 +57,12 @@ export async function renderMolecules(view, me) {
       const drawM = () => {
         const rows = slice(sugg);
         body.innerHTML = `<div class="dethead fhead"><div><h2>Name variants</h2><span class="mut small">These look like the same molecule written differently. Merging keeps one name and moves the details across.${isAdmin ? "" : " Only an Admin can merge."}</span></div></div>
-          <div class="fit-wrap">${rows.map(s => `<div class="sugg frow"><div class="sg-names"><span class="drop"><s>${esc(s.drop.key)}</s><small>${s.drop.brands.size} brand${s.drop.brands.size > 1 ? "s" : ""}</small></span><span class="arrow" aria-hidden="true">→</span><span class="keep">${esc(s.keep.key)}<small>${s.keep.brands.size} brand${s.keep.brands.size > 1 ? "s" : ""} · kept</small></span></div>
+          <div class="fit-wrap">${rows.map(s => `<div class="sugg frow"><div class="sg-names"><span class="sg-drop"><s>${esc(s.drop.name)}</s><small>${s.drop.name !== s.drop.key ? `in the list: ${esc(s.drop.key)} · ` : ""}${s.drop.brands.size} brand${s.drop.brands.size > 1 ? "s" : ""}</small></span><span class="arrow" aria-hidden="true">→</span><span class="sg-keep">${esc(s.keep.name)}<small>${s.keep.name !== s.keep.key ? `in the list: ${esc(s.keep.key)} · ` : ""}${s.keep.brands.size} brand${s.keep.brands.size > 1 ? "s" : ""} · kept</small></span></div>
             <span class="mut small">${esc(s.why)}</span>${isAdmin ? `<div class="rowact"><button class="btn sm pri" data-merge="${esc(s.id)}">Merge</button><button class="btn sm" data-swap="${esc(s.id)}">Keep the other name</button><button class="btn sm ghost" data-not="${esc(s.id)}">Not the same</button></div>` : ""}</div>`).join("")
             || `<div class="empty"><h2>No name variants found</h2><p class="mut">Every molecule name looks unique.</p></div>`}</div>${pager(sugg.length)}`;
         const find = id => sugg.find(s => s.id === id);
-        $$("[data-merge]", body).forEach(x => x.onclick = () => { const s = find(x.dataset.merge); run(() => mergeMolecule(s.drop.key, s.keep.key), `Merged into ${s.keep.key}`); });
-        $$("[data-swap]", body).forEach(x => x.onclick = () => { const s = find(x.dataset.swap); run(() => mergeMolecule(s.keep.key, s.drop.key), `Merged into ${s.drop.key}`); });
+        $$("[data-merge]", body).forEach(x => x.onclick = () => { const s = find(x.dataset.merge); run(() => mergeMolecule(s.drop.key, s.keep.key), `Merged into ${s.keep.name}`); });
+        $$("[data-swap]", body).forEach(x => x.onclick = () => { const s = find(x.dataset.swap); run(() => mergeMolecule(s.keep.key, s.drop.key), `Merged into ${s.drop.name}`); });
         $$("[data-not]", body).forEach(x => x.onclick = () => { const s = find(x.dataset.not); run(() => dismissSuggestion(s.id), "Won't suggest this pair again"); });
         bindPager(drawM); fit(drawM);
       };
@@ -99,7 +99,7 @@ export async function renderMolecules(view, me) {
 
 
   // ---------- spelling check ----------
-  const spCount = mols => { let todo = 0, fixed = 0; for (const m of mols) { const st = effectiveStatus(m, sp.get(m.key)); if (st === "suggested" || st === "notfound" || st === "unchecked") todo++; if (st === "accepted" || st === "edited") fixed++; } return { todo, fixed }; };
+  const spCount = mols => { let todo = 0, fixed = 0; for (const m of mols) { const st = effectiveStatus(m, sp.get(m.key)); if (st === "suggested" || st === "notfound" || st === "unchecked") todo++; if (st === "accepted" || st === "edited") fixed++; } const inList = new Set(mols.map(m => m.key)); for (const r of sp.values()) if (!inList.has(r.key) && ["accepted", "edited"].includes(r.status) && String(r.source || "").includes(" · merged into ")) fixed++; return { todo, fixed }; };
   const chip = st => `<span class="chip ${SP_CHIP[st]}">${SP_LABEL[st]}</span>`;
   const whoName = id => { const p = people.get(id); return p ? (p.full_name || p.user_code) : ""; };
   const loadPeople = async () => { if (people.size) return; const { data } = await supabase.from("profiles").select("id, full_name, user_code"); (data || []).forEach(p => people.set(p.id, p)); };
@@ -123,12 +123,12 @@ export async function renderMolecules(view, me) {
         </tbody></table></div>${pager(list.length)}`;
       $$("[data-spf]", body).forEach(x => x.onclick = () => { S.sp = x.dataset.spf; S.page = 0; drawP(); });
       const get = k => withSt.find(x => x.m.key === k);
-      $$("[data-acc]", body).forEach(x => x.onclick = () => { const { m, row } = get(x.dataset.acc); run(async () => { await acceptSuggestion(m, row); logEvent("molecule.spelling.accept", "molecule", m.key, { from: m.name, to: row.suggestion }); }, `Now shown as ${row.suggestion}`); });
+      $$("[data-acc]", body).forEach(x => x.onclick = () => { const { m, row } = get(x.dataset.acc); run(async () => { const note = await acceptSuggestion(m, row, c.molecules); logEvent("molecule.spelling.accept", "molecule", m.key, { from: m.name, to: row.suggestion, merged: !!note }); }, findExisting(c.molecules, row.suggestion, m.key) ? `Merged into ${row.suggestion}` : `Now shown as ${row.suggestion}`); });
       $$("[data-keep]", body).forEach(x => x.onclick = () => { const { m, row } = get(x.dataset.keep); run(async () => { await keepAsIs(m, row); logEvent("molecule.spelling.keep", "molecule", m.key, { name: m.name }); }, `${m.name} kept as is`); });
       $$("[data-undo]", body).forEach(x => x.onclick = () => { const { m, row } = get(x.dataset.undo); run(async () => { await undoDecision(m, row); logEvent("molecule.spelling.undo", "molecule", m.key, { name: m.name }); }, "Undone"); });
       $$("[data-spe]", body).forEach(x => x.onclick = () => { const { m, row } = get(x.dataset.spe);
-        dialog({ title: "Correct spelling", body: `In the list: <b>${esc(m.key)}</b>${row?.suggestion ? `<br>Suggested: <b>${esc(row.suggestion)}</b>` : ""}`, fields: [{ name: "n", label: "Show as", value: row?.status === "suggested" ? row.suggestion : m.name, help: "Use the Indian Pharmacopoeia / INN spelling. Shown on every brand; the original stays linked." }], ok: "Save",
-          onOk: async v => { await editSpelling(m, v.n, row); logEvent("molecule.spelling.edit", "molecule", m.key, { from: m.name, to: v.n.trim() }); toast(`Now shown as ${v.n.trim()}`); c = await catalog(); sp = await loadSpelling(); draw(); } }); });
+        dialog({ title: "Correct spelling", body: `In the list: <b>${esc(m.key)}</b>${row?.suggestion ? `<br>Suggested: <b>${esc(row.suggestion)}</b>` : ""}`, fields: [{ name: "n", label: "Show as", value: row?.status === "suggested" ? row.suggestion : m.name, help: "Use the Indian Pharmacopoeia / INN spelling. Shown on every brand; the original stays linked. If another molecule already has this name, the two are merged." }], ok: "Save",
+          onOk: async v => { const note = await editSpelling(m, v.n, row, c.molecules); logEvent("molecule.spelling.edit", "molecule", m.key, { from: m.name, to: v.n.trim(), merged: !!note }); toast(note ? `Merged into ${v.n.trim()}` : `Now shown as ${v.n.trim()}`); c = await catalog(); sp = await loadSpelling(); draw(); } }); });
       if (isAdmin) {
         $("#spRun").onclick = async () => {
           if (!unchecked.length) { toast("Every molecule has been checked."); return; }
@@ -158,10 +158,15 @@ export async function renderMolecules(view, me) {
     drawP();
   };
 
+  // accepted / typed / kept spellings; a correction that was merged into another molecule is listed under its own original key
+  const correctedRows = mols => {
+    const inList = new Set(mols.map(m => m.key)), out = mols.map(m => ({ m, row: sp.get(m.key) })).filter(x => x.row && ["accepted", "edited", "kept"].includes(x.row.status) && !needsCheck(x.m, x.row));
+    for (const row of sp.values()) if (!inList.has(row.key) && ["accepted", "edited"].includes(row.status) && String(row.source || "").includes(" · merged into ")) out.push({ m: { key: row.key, name: row.suggestion, brands: new Set() }, row });
+    return out;
+  };
   const drawCorrected = async (body, mols, run, bindPager) => {
     await loadPeople();
-    const list = mols.map(m => ({ m, row: sp.get(m.key) })).filter(x => x.row && ["accepted", "edited", "kept"].includes(x.row.status) && !needsCheck(x.m, x.row))
-      .sort((a, b) => String(b.row.decided_at).localeCompare(String(a.row.decided_at)));
+    const list = correctedRows(mols).sort((a, b) => String(b.row.decided_at).localeCompare(String(a.row.decided_at)));
     const drawK = () => {
       body.innerHTML = `<div class="dethead fhead"><div><h2>Spelling corrections</h2><span class="mut small">Every spelling that was accepted, typed or confirmed, with who did it and when. Undo puts the old name back.</span></div></div>
         <div class="fit-wrap"><table class="ftable sptable"><thead><tr><th class="c-mol">Original spelling</th><th class="c-sug">Shown as now</th><th class="c-st">How</th><th class="c-src">Source</th><th class="c-by">By</th><th class="c-when">When</th>${isAdmin ? `<th class="c-undo"><span class="sr">Undo</span></th>` : ""}</tr></thead><tbody>
@@ -181,7 +186,7 @@ export async function renderMolecules(view, me) {
       const rowsM = mols.map(m => { const row = sp.get(m.key), st = effectiveStatus(m, row); return { "Molecule": m.name, "As written in the list": m.key, "Also written as": [...m.variants].join(", "),
         "Brand count": m.brands.size, "Brands": [...m.brands].sort().join(", "), "Divisions": [...(divs.get(m.key) || [])].sort().join(", "), "SKUs": m.packs,
         "Spelling": SP_LABEL[st], "Suggested spelling": st === "suggested" ? row.suggestion : "", "Spelling source": st === "unchecked" ? "" : row?.source || "", "Checked on": row && st !== "unchecked" ? fmtDateTime(row.checked_at) : "" }; });
-      const rowsC = mols.map(m => ({ m, row: sp.get(m.key) })).filter(x => x.row && ["accepted", "edited", "kept"].includes(x.row.status) && !needsCheck(x.m, x.row))
+      const rowsC = correctedRows(mols)
         .map(({ m, row }) => ({ "Original spelling": row.previous_name || m.key, "Shown as now": m.name, "How": SP_LABEL[row.status], "Source": row.source || "", "By": whoName(row.updated_by), "When": row.decided_at ? fmtDateTime(row.decided_at) : "" }));
       await saveStyled(await styledWorkbook([["Molecules", rowsM], ["Spelling corrections", rowsC]], { Molecules: 1 }), `Brand_Intel_molecules_${c.edition.label.replace(/ /g, "")}.xlsx`);
       logEvent("molecule.download", null, null, { rows: rowsM.length }); toast("Downloaded");

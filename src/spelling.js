@@ -4,7 +4,7 @@
 // Indian way, and an Indian-only molecule that RxNorm doesn't know is marked "Not found" (never "wrong").
 import * as XLSX from "xlsx";
 import { supabase } from "./supabase.js";
-import { renameMolecule } from "./brands.js";
+import { renameMolecule, mergeMolecule, unmergeMolecule } from "./brands.js";
 
 const must = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
 const RX = "https://rxnav.nlm.nih.gov/REST";
@@ -112,23 +112,34 @@ export async function runCheck(mols, onProgress = () => {}, shouldStop = () => f
 
 // ---------- decisions (Admin) ----------
 const now = () => new Date().toISOString();
-export async function acceptSuggestion(m, row) {
-  await renameMolecule(m.key, row.suggestion === m.key ? "" : row.suggestion);
-  await upsert([{ key: m.key, name_checked: row.suggestion, status: "accepted", suggestion: row.suggestion, source: row.source, previous_name: m.name, decided_at: now() }]);
+// another molecule already shown (or written in the list) with this spelling → merge into it instead of making a second copy
+export const MERGED = " · merged into ";
+export const findExisting = (molecules, name, selfKey) => { const n = String(name || "").trim().toLowerCase(); return n ? [...molecules.values()].find(x => x.key !== selfKey && (x.name.toLowerCase() === n || x.key.toLowerCase() === n)) : null; };
+async function applyName(m, name, molecules) {
+  const ex = molecules && findExisting(molecules, name, m.key);
+  if (ex) { await mergeMolecule(m.key, ex.key); return MERGED + ex.name; }
+  await renameMolecule(m.key, name === m.key ? "" : name); return "";
+}
+export async function acceptSuggestion(m, row, molecules) {
+  const note = await applyName(m, row.suggestion, molecules);
+  await upsert([{ key: m.key, name_checked: row.suggestion, status: "accepted", suggestion: row.suggestion, source: (row.source || "") + note, previous_name: m.name, decided_at: now() }]);
+  return note;
 }
 export async function keepAsIs(m, row) {
   await upsert([{ key: m.key, name_checked: m.name, status: "kept", suggestion: row?.suggestion || null, source: row?.source || "Confirmed by Admin", previous_name: null, decided_at: now() }]);
 }
-export async function editSpelling(m, newName, row) {
+export async function editSpelling(m, newName, row, molecules) {
   const n = newName.trim(); if (!n) throw new Error("Type the correct spelling.");
-  await renameMolecule(m.key, n === m.key ? "" : n);
-  await upsert([{ key: m.key, name_checked: n, status: "edited", suggestion: n, source: "Typed by Admin" + (row?.source ? ` (check said: ${row.source})` : ""), previous_name: m.name, decided_at: now() }]);
+  const note = await applyName(m, n, molecules);
+  await upsert([{ key: m.key, name_checked: n, status: "edited", suggestion: n, source: "Typed by Admin" + (row?.source ? ` (check said: ${row.source.split(MERGED)[0]})` : "") + note, previous_name: m.name, decided_at: now() }]);
+  return note;
 }
 export async function undoDecision(m, row) {
+  if (String(row.source || "").includes(MERGED)) await unmergeMolecule(m.key);
   if (row.previous_name) await renameMolecule(m.key, row.previous_name === m.key ? "" : row.previous_name);
   const back = row.previous_name || m.name;
   const wasSuggested = row.status === "accepted" || (row.status === "kept" && row.suggestion);
-  await upsert([{ key: m.key, name_checked: back, status: wasSuggested ? "suggested" : "notfound", suggestion: wasSuggested ? row.suggestion : null, source: row.source, previous_name: null, decided_at: null }]);
+  await upsert([{ key: m.key, name_checked: back, status: wasSuggested ? "suggested" : "notfound", suggestion: wasSuggested ? row.suggestion : null, source: String(row.source || "").split(MERGED)[0], previous_name: null, decided_at: null }]);
 }
 
 // ---------- AI fill-in file for names the check can't confirm ----------

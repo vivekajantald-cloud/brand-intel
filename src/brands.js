@@ -149,16 +149,27 @@ function similar(a, b) {
   return lev(x, y) <= (Math.min(x.length, y.length) >= 10 ? 2 : 1) ? "Looks like a spelling difference" : null;
 }
 export function mergeSuggestions(molecules, dismissed = new Set()) {
-  const list = [...molecules.values()].map(m => ({ m, n: m.key.toLowerCase() })), out = [], seen = new Set();
-  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
-    const A = list[i], B = list[j], why = similar(A.n, B.n);
-    if (!why) continue;
-    // keep the one used by more brands (then the shorter / cleaner name)
-    const [keep, drop] = (B.m.brands.size > A.m.brands.size || (B.m.brands.size === A.m.brands.size && B.m.key.length < A.m.key.length)) ? [B.m, A.m] : [A.m, B.m];
-    const id = drop.key + " → " + keep.key; if (seen.has(id) || dismissed.has(id)) continue; seen.add(id);
-    out.push({ id, keep, drop, why });
+  const all = [...molecules.values()], out = [], seen = new Set();
+  const correct = m => m.key.toLowerCase() === m.name.toLowerCase();   // the list already spells it the way it is shown
+  const add = (keep, drop, why) => { const id = drop.key + " → " + keep.key, pair = [drop.key, keep.key].sort().join("|");
+    if (seen.has(pair) || dismissed.has(id)) return; seen.add(pair); out.push({ id, keep, drop, why }); };
+  // 1. two molecules now SHOWN with the same name (usually after a spelling correction) — definitely the same
+  const byName = new Map(); for (const m of all) { const n = m.name.toLowerCase(); if (!byName.has(n)) byName.set(n, []); byName.get(n).push(m); }
+  for (const grp of byName.values()) if (grp.length > 1) {
+    const keep = grp.find(correct) || grp.slice().sort((a, b) => b.brands.size - a.brands.size)[0];
+    for (const m of grp) if (m !== keep) add(keep, m, "Same name after a spelling correction");
   }
-  return out.sort((a, b) => a.keep.key.localeCompare(b.keep.key));
+  // 2. names that look alike (spacing, salt words, small typos) — compared on the names you see
+  const list = all.map(m => ({ m, n: m.name.toLowerCase() }));
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+    const A = list[i], B = list[j]; if (A.n === B.n) continue;
+    const why = similar(A.n, B.n); if (!why) continue;
+    // keep the correctly spelled one, then the one used by more brands, then the shorter / cleaner name
+    const bFirst = correct(B.m) !== correct(A.m) ? correct(B.m) : (B.m.brands.size > A.m.brands.size || (B.m.brands.size === A.m.brands.size && B.m.name.length < A.m.name.length));
+    const [keep, drop] = bFirst ? [B.m, A.m] : [A.m, B.m];
+    add(keep, drop, why);
+  }
+  return out.sort((a, b) => a.keep.name.localeCompare(b.keep.name));
 }
 
 // suggestions someone said are NOT the same molecule (kept in settings; Admin only)

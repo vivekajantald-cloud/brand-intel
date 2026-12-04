@@ -166,7 +166,7 @@ details.orig{margin-top:12px}details.orig summary{cursor:pointer;color:var(--tea
 .tl-h{display:flex;gap:8px;align-items:center;margin-bottom:3px}
 .sugg{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line)}.sugg:last-child{border-bottom:0}
 .sugg .mut{grid-column:1}.sugg .rowact{grid-column:2;grid-row:1/3}
-.sg-names{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.sg-names span{font-weight:700}.sg-names small{display:block;font-weight:500;font-size:12px;color:var(--mut)}.sg-names .drop{color:var(--mut)}.sg-names .drop s{text-decoration-color:var(--coral)}.sg-names .arrow{color:var(--teal);font-size:20px}
+.sg-names{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.sg-names span{font-weight:700}.sg-names small{display:block;font-weight:500;font-size:12px;color:var(--mut)}.sg-names .sg-drop{color:var(--mut)}.sg-names .sg-drop s{text-decoration-color:var(--coral)}.sg-names .arrow{color:var(--teal);font-size:20px}
 @media(max-width:700px){.sugg{grid-template-columns:1fr}.sugg .rowact{grid-column:1;grid-row:auto;justify-content:flex-start}}
 .fcols{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:1100px}
 .flist{list-style:none;margin:12px 0 0;padding:0}.flist li{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
