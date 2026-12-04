@@ -185,9 +185,55 @@ export function readSpellingFile(c, data) {
 
 // confirmed spellings become "Correct"; different ones become "Suggested" for the Admin to accept (nothing is renamed here)
 export async function applySpellingFile(rows) {
-  const src = r => `AI file${r.source ? ": " + r.source : ""}${r.conf ? ` (${r.conf})` : ""}`;
+  const src = r => fileSource(r);
   const up = rows.filter(r => r.kind === "same" || r.kind === "change").map(r => ({ key: r.key, name_checked: r.name, status: r.kind === "same" ? "correct" : "suggested",
     suggestion: r.kind === "same" ? null : r.value, source: src(r), previous_name: null, checked_at: now(), decided_at: null }));
   await upsert(up);
   return up.length;
 }
+
+
+// ---------- bulk: apply many corrections at once ----------
+// Words that make a different substance, not a different spelling
+const SALTS = /^(hydrochloride|hcl|hydrobromide|phosphate|sodium|potassium|calcium|magnesium|zinc|maleate|besylate|besilate|mesylate|succinate|tartrate|fumarate|citrate|acetate|sulphate|sulfate|bromide|chloride|propionate|dipropionate|valerate|furoate|nitrate|oxide|carbonate|gluconate|lactate|monohydrate|dihydrate|trihydrate|anhydrous|disodium|dipotassium)$/i;
+// pairs that look like typos but are different ingredients
+const DISTINCT = [["dimethiconol", "dimethicone"], ["dimeticone", "dimethiconol"], ["glycerol", "glyceryl"], ["cetyl alcohol", "cetearyl alcohol"], ["stearyl alcohol", "cetearyl alcohol"],
+  ["methylparaben", "propylparaben"], ["ethylparaben", "methylparaben"], ["tocopherol", "tocopheryl"], ["retinol", "retinal"], ["cholecalciferol", "ergocalciferol"],
+  ["hydroxyzine", "hydralazine"], ["prednisone", "prednisolone"], ["clonidine", "clozapine"], ["metformin", "metoprolol"], ["amlodipine", "nifedipine"]];
+// → null, or a short reason why this change should be checked by a person instead of applied automatically
+export function riskOf(from, to) {
+  const a = String(from || "").toLowerCase().replace(/\s+/g, " ").trim(), b = String(to || "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (!a || !b || a === b) return null;
+  for (const [x, y] of DISTINCT) if ((a.includes(x) && b.includes(y) && !b.includes(x)) || (a.includes(y) && b.includes(x) && !b.includes(y))) return "Different ingredient, not a spelling";
+  // a salt / form word on one side needs a close match on the other (typos like "Taratrate" and abbreviations like "Sod" are fine)
+  const wa = words(a).map(w => toAmerican(w.replace(/[^a-z0-9]/g, ""))), wb = words(b).map(w => toAmerican(w.replace(/[^a-z0-9]/g, "")));
+  const close = (w, list) => list.some(x => x === w || lev(x, w) <= 2 || (w.length >= 3 && x.startsWith(w)) || (x.length >= 3 && w.startsWith(x)));
+  if (wb.some(w => SALTS.test(w) && !close(w, wa)) || wa.some(w => SALTS.test(w) && !close(w, wb))) return "Salt or form changes";
+  const ca = a.replace(/[^a-z0-9]/g, ""), cb = b.replace(/[^a-z0-9]/g, "");
+  if (ca === cb) return null;   // only spacing, hyphens or case
+  const d = lev(ca, cb);
+  if (d > Math.max(3, Math.round(ca.length * 0.25))) return "Big change — check it's the same ingredient";
+  const la = words(a).at(-1) || "", lb = words(b).at(-1) || "";
+  if (la !== lb && la.slice(0, -3) === lb.slice(0, -3) && la.length > 5 && /(ol|one|ine|ane|ate|ite|ide)$/.test(la) && /(ol|one|ine|ane|ate|ite|ide)$/.test(lb) && la.replace(/(ol|one|ine|ane|ate|ite|ide)$/, "") === lb.replace(/(ol|one|ine|ane|ate|ite|ide)$/, "")) return "Ending changes (could be a different substance)";
+  return null;
+}
+
+// items: [{ m, to, source, status: 'accepted'|'edited' }]. Applies in order; a name already used (by an existing molecule
+// or by an earlier item in this batch) is merged into, so two misspellings of the same name end up as one molecule.
+export async function bulkApply(items, molecules, onProgress = () => {}) {
+  const taken = new Map(); for (const x of molecules.values()) { taken.set(x.name.toLowerCase(), x.key); taken.set(x.key.toLowerCase(), x.key); }
+  let renamed = 0, merged = 0, i = 0; const rows = [];
+  for (const it of items) {
+    const to = it.to.trim(), lk = to.toLowerCase(), target = taken.get(lk);
+    let note = "";
+    if (target && target !== it.m.key) { await mergeMolecule(it.m.key, target); note = MERGED + (molecules.get(target)?.name || to); merged++; }
+    else { await renameMolecule(it.m.key, to === it.m.key ? "" : to); taken.set(lk, it.m.key); renamed++; }
+    rows.push({ key: it.m.key, name_checked: to, status: it.status || "accepted", suggestion: to, source: (it.source || "").split(MERGED)[0] + note, previous_name: it.m.name, decided_at: now() });
+    if (rows.length >= 25) await upsert(rows.splice(0));
+    onProgress(++i, items.length);
+  }
+  if (rows.length) await upsert(rows);
+  return { renamed, merged };
+}
+
+export const fileSource = r => `AI file${r.source ? ": " + r.source : ""}${r.conf ? ` (${r.conf})` : ""}`;

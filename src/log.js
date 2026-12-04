@@ -18,6 +18,6 @@ export const ACTION_LABELS = {
   "molecule.merge": "Merged molecule names", "molecule.unmerge": "Undid a molecule merge", "molecule.rename": "Renamed a molecule", "molecule.reset": "Reset a molecule",
   "molecule.download": "Downloaded the molecule list", "molecule.spelling.check": "Ran the spelling check", "molecule.spelling.accept": "Accepted a spelling correction",
   "molecule.spelling.keep": "Kept a molecule spelling", "molecule.spelling.edit": "Typed a molecule spelling", "molecule.spelling.undo": "Undid a spelling decision",
-  "molecule.spelling.fill": "Downloaded the spelling fill-in file", "molecule.spelling.import": "Imported the spelling fill-in file",
+  "molecule.spelling.fill": "Downloaded the spelling fill-in file", "molecule.spelling.import": "Imported the spelling fill-in file", "molecule.spelling.accept_all": "Accepted all safe spelling suggestions",
 };
 export const actionLabel = a => ACTION_LABELS[a] || a;

@@ -6,7 +6,7 @@ import { fmtDateTime } from "../ui.js";
 import { supabase } from "../supabase.js";
 import { logEvent } from "../log.js";
 import { styledWorkbook, saveStyled } from "../exports.js";
-import { findExisting, loadSpelling, effectiveStatus, needsCheck, runCheck, acceptSuggestion, keepAsIs, editSpelling, undoDecision, spellingFillSheets, readSpellingFile, applySpellingFile, SP_PROMPT } from "../spelling.js";
+import { findExisting, loadSpelling, effectiveStatus, needsCheck, runCheck, acceptSuggestion, keepAsIs, editSpelling, undoDecision, spellingFillSheets, readSpellingFile, applySpellingFile, SP_PROMPT, riskOf, bulkApply, fileSource } from "../spelling.js";
 
 const SP_LABEL = { correct: "Correct", kept: "Kept as is", accepted: "Accepted", edited: "Edited", suggested: "Suggested", notfound: "Not found", unchecked: "Not checked" };
 const SP_CHIP = { correct: "g", kept: "g", accepted: "g", edited: "g", suggested: "a", notfound: "c", unchecked: "a" };
@@ -113,10 +113,10 @@ export async function renderMolecules(view, me) {
       const f = FILTERS.find(x => x[0] === S.sp) || FILTERS[0], list = withSt.filter(x => f[2].includes(x.st));
       body.innerHTML = `<div class="dethead fhead"><div><h2>Spelling check</h2><span class="mut small">Checked against the Indian Pharmacopoeia / INN spelling. US names (e.g. Acetaminophen) are suggested in their Indian form; molecules the US drug list doesn't know (e.g. Indian-only or cosmetic ingredients) show as Not found — not wrong. Accepting a spelling changes the name on every brand; the original stays linked.</span></div>
           ${isAdmin ? `<div class="row-gap"><button class="btn sm pri" id="spRun" ${checking ? "disabled" : ""}>${checking ? "Checking…" : `Run check${unchecked.length ? ` · ${unchecked.length}` : ""}`}</button><button class="btn sm" id="spFill">Fill-in file ↓</button><button class="btn sm" id="spUp">Upload filled file ↑</button><input type="file" id="spFi" accept=".xlsx,.xls" class="hide"></div>` : ""}</div>
-        <div class="seg" role="group" aria-label="Spelling filter" style="margin:0 0 8px">${FILTERS.map(([k, l, sts]) => `<button class="btn sm ${S.sp === k ? "on" : ""}" data-spf="${k}">${l} · ${n(sts)}</button>`).join("")}</div>
+        <div class="row-gap" style="margin:0 0 8px;justify-content:space-between"><div class="seg" role="group" aria-label="Spelling filter">${FILTERS.map(([k, l, sts]) => `<button class="btn sm ${S.sp === k ? "on" : ""}" data-spf="${k}">${l} · ${n(sts)}</button>`).join("")}</div>${isAdmin && S.sp === "review" && n(["suggested"]) ? `<button class="btn sm pri" id="spAll">Accept all · ${n(["suggested"])}</button>` : ""}</div>
         <div class="fit-wrap"><table class="ftable sptable"><thead><tr><th class="c-mol">Molecule</th><th class="c-sug">Suggested spelling</th><th class="c-src">Checked by</th><th class="n c-br">Brands</th><th class="c-st">Status</th>${isAdmin ? `<th class="c-act"><span class="sr">Actions</span></th>` : ""}</tr></thead><tbody>
           ${slice(list).map(({ m, row, st }) => `<tr><td><a href="#/molecule?k=${encodeURIComponent(m.key)}"><b>${esc(m.name)}</b></a>${m.name !== m.key ? `<small>in the list: ${esc(m.key)}</small>` : ""}</td>
-            <td>${st === "suggested" ? `<b>${esc(row.suggestion)}</b>` : st === "accepted" || st === "edited" ? `<span class="mut">was ${esc(row.previous_name || "")}</span>` : ""}</td>
+            <td>${st === "suggested" ? `<b>${esc(row.suggestion)}</b>${riskOf(m.name, row.suggestion) ? `<small class="bad">⚠ ${esc(riskOf(m.name, row.suggestion))}</small>` : findExisting(c.molecules, row.suggestion, m.key) ? `<small>will merge with the existing ${esc(row.suggestion)}</small>` : ""}` : st === "accepted" || st === "edited" ? `<span class="mut">was ${esc(row.previous_name || "")}</span>` : ""}</td>
             <td class="mut small c-src" title="${st === "unchecked" ? "" : esc(row?.source || "")}">${st === "unchecked" ? "" : esc(row?.source || "")}</td><td class="n">${m.brands.size}</td><td>${chip(st)}</td>
             ${isAdmin ? `<td class="c-act"><div class="rowact sp-act">${st === "suggested" ? `<button class="btn sm pri" data-acc="${esc(m.key)}">Accept</button><button class="btn sm" data-keep="${esc(m.key)}">Keep as is</button>` : st === "notfound" || st === "unchecked" ? `<button class="btn sm" data-keep="${esc(m.key)}">Mark correct</button>` : st === "kept" || st === "accepted" || st === "edited" ? `<button class="btn sm ghost" data-undo="${esc(m.key)}">Undo</button>` : ""}<button class="btn sm ghost" data-spe="${esc(m.key)}">Edit</button></div></td>` : ""}</tr>`).join("")
           || `<tr><td colspan="6" class="mut">${S.sp === "unchecked" ? "Every molecule has been checked." : S.sp === "review" ? (unchecked.length ? "Nothing to review yet — click Run check." : "Nothing to review.") : "No molecules here."}</td></tr>`}
@@ -149,8 +149,32 @@ export async function renderMolecules(view, me) {
           const f = e.target.files[0]; e.target.value = ""; if (!f) return;
           let rows; try { rows = readSpellingFile(c, new Uint8Array(await f.arrayBuffer())); } catch (ex) { toast(ex.message, "bad"); return; }
           const k = t => rows.filter(r => r.kind === t), ch = k("change");
-          dialog({ title: "Spelling file — preview", ok: "Apply", body: `<b>${k("same").length}</b> confirmed correct · <b>${ch.length}</b> different spellings · ${k("empty").length} left blank${k("problem").length ? ` · <b class="bad">${k("problem").length} not found in the app</b>` : ""}<br>Different spellings go to <b>To review</b> for you to accept — nothing is renamed yet.${ch.length ? "<br><br>" + ch.slice(0, 8).map(r => `${esc(r.name)} → <b>${esc(r.value)}</b>`).join("<br>") + (ch.length > 8 ? `<br>…and ${ch.length - 8} more` : "") : ""}`,
-            onOk: async () => { const nn = await applySpellingFile(rows); logEvent("molecule.spelling.import", null, null, { rows: nn, changes: ch.length }); toast(`${nn} results saved`); sp = await loadSpelling(); S.sp = "review"; draw(); } });
+          const seenTo = new Set(), info = ch.map(r => { const lk = r.value.toLowerCase(), merge = !!findExisting(c.molecules, r.value, r.key) || seenTo.has(lk); seenTo.add(lk); return { r, risk: riskOf(r.name, r.value), merge }; });
+          const safe = info.filter(x => !x.risk), risky = info.filter(x => x.risk);
+          const line = x => `<span style="display:block;padding:2px 0">${esc(x.r.name)} → <b>${esc(x.r.value)}</b>${x.merge ? ` <span class="chip n">merge</span>` : ""}${x.risk ? ` <span class="chip c">⚠ ${esc(x.risk)}</span>` : ""}</span>`;
+          dialog({ title: "Spelling file — preview", ok: "Apply",
+            body: `<b>${k("same").length}</b> confirmed correct · <b>${ch.length}</b> different spellings · ${k("empty").length} left blank${k("problem").length ? ` · <b class="bad">${k("problem").length} not found in the app</b>` : ""}${risky.length ? `<br><b class="bad">${risky.length}</b> flagged ⚠ — these always go to To review, never applied automatically.` : ""}${ch.length ? `<span style="display:block;max-height:240px;overflow:auto;margin-top:8px;border:1px solid var(--line);border-radius:10px;padding:6px 10px">${[...risky, ...safe].map(line).join("")}</span>` : ""}`,
+            fields: ch.length ? [{ name: "mode", label: "What to do with the different spellings", type: "select", value: "apply", options: [{ value: "apply", label: `Apply the ${safe.length} safe corrections now${risky.length ? ` (${risky.length} flagged go to To review)` : ""}` }, { value: "review", label: `Send all ${ch.length} to To review (accept one by one)` }] }] : [],
+            onOk: async v => {
+              const nn = await applySpellingFile(rows);
+              let res = { renamed: 0, merged: 0 };
+              if (v.mode === "apply" && safe.length) res = await bulkApply(safe.map(x => ({ m: c.molecules.get(x.r.key), to: x.r.value, source: fileSource(x.r) })).filter(x => x.m), c.molecules, (d, t) => { const b = $(".dlg button[type=submit]"); if (b) b.textContent = `Applying ${d} of ${t}…`; });
+              logEvent("molecule.spelling.import", null, null, { rows: nn, changes: ch.length, applied: res.renamed + res.merged, merged: res.merged, mode: v.mode || "review" });
+              toast(v.mode === "apply" ? `Applied ${res.renamed + res.merged} corrections (${res.merged} merged)${risky.length ? ` · ${risky.length} to review` : ""}` : `${nn} results saved · ${ch.length} to review`);
+              c = await catalog(); sp = await loadSpelling(); S.sp = "review"; draw(); } });
+        };
+        const allBtn = $("#spAll");
+        if (allBtn) allBtn.onclick = () => {
+          const items = withSt.filter(x => x.st === "suggested").map(x => ({ ...x, risk: riskOf(x.m.name, x.row.suggestion) }));
+          const safe = items.filter(x => !x.risk), risky = items.filter(x => x.risk);
+          dialog({ title: `Accept ${safe.length} suggestions`, ok: `Accept ${safe.length}`,
+            body: `Each name is changed on every brand; if the new name already exists the two molecules are merged. Every change is listed under Corrected and can be undone.${risky.length ? `<br><b class="bad">${risky.length}</b> flagged ⚠ stay in To review for you to decide.` : ""}<span style="display:block;max-height:240px;overflow:auto;margin-top:8px;border:1px solid var(--line);border-radius:10px;padding:6px 10px">${safe.map(x => `<span style="display:block;padding:2px 0">${esc(x.m.name)} → <b>${esc(x.row.suggestion)}</b></span>`).join("")}</span>`,
+            onOk: async () => {
+              if (!safe.length) throw new Error("Nothing safe to accept — check the flagged ones one by one.");
+              const res = await bulkApply(safe.map(x => ({ m: x.m, to: x.row.suggestion, source: x.row.source })), c.molecules, (d, t) => { const b = $(".dlg button[type=submit]"); if (b) b.textContent = `Accepting ${d} of ${t}…`; });
+              logEvent("molecule.spelling.accept_all", null, null, { accepted: res.renamed + res.merged, merged: res.merged, skipped: risky.length });
+              toast(`Accepted ${res.renamed + res.merged} (${res.merged} merged)${risky.length ? ` · ${risky.length} left to review` : ""}`);
+              c = await catalog(); sp = await loadSpelling(); draw(); } });
         };
       }
       bindPager(drawP); fit(drawP);
