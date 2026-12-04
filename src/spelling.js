@@ -87,7 +87,10 @@ export async function loadSpelling() {
   const rows = must(await supabase.from("molecule_spelling").select("*"));
   return new Map(rows.map(r => [r.key, r]));
 }
-const upsert = async rows => { for (let i = 0; i < rows.length; i += 200) must(await supabase.from("molecule_spelling").upsert(rows.slice(i, i + 200), { onConflict: "key" })); };
+const upsert = async list => {
+  const rows = [...new Map(list.map(r => [r.key, r])).values()];   // one row per molecule (a file can name two spellings that are now merged)
+  for (let i = 0; i < rows.length; i += 200) must(await supabase.from("molecule_spelling").upsert(rows.slice(i, i + 200), { onConflict: "key" }));
+};
 
 // molecules that still need checking (new, or renamed since the last automatic check)
 export const needsCheck = (m, row) => !row || (["correct", "suggested", "notfound"].includes(row.status) && row.name_checked !== m.name);
@@ -180,7 +183,17 @@ export function readSpellingFile(c, data) {
     if (!value) { out.push({ kind: "empty", key: m.key, name: m.name, value, source, conf }); continue; }
     out.push({ kind: value.toLowerCase() === m.name.toLowerCase() ? "same" : "change", key: m.key, name: m.name, value, source, conf });
   }
-  return out;
+  // two rows can now lead to the same molecule (they were merged after the file was downloaded): keep one, prefer a filled change
+  const rank = { change: 3, same: 2, empty: 1 }, best = new Map(), extra = [];
+  for (const r of out) {
+    if (r.kind === "problem") { extra.push(r); continue; }
+    const cur = best.get(r.key);
+    if (!cur) { best.set(r.key, r); continue; }
+    if (cur.kind === "change" && r.kind === "change" && cur.value.toLowerCase() !== r.value.toLowerCase())
+      extra.push({ ...r, kind: "problem", msg: `Two different spellings for the same molecule (“${cur.value}” and “${r.value}”) — kept the first` });
+    else if (rank[r.kind] > rank[cur.kind]) best.set(r.key, r);
+  }
+  return [...best.values(), ...extra];
 }
 
 // confirmed spellings become "Correct"; different ones become "Suggested" for the Admin to accept (nothing is renamed here)
@@ -223,7 +236,9 @@ export function riskOf(from, to) {
 export async function bulkApply(items, molecules, onProgress = () => {}) {
   const taken = new Map(); for (const x of molecules.values()) { taken.set(x.name.toLowerCase(), x.key); taken.set(x.key.toLowerCase(), x.key); }
   let renamed = 0, merged = 0, i = 0; const rows = [];
+  const done = new Set();
   for (const it of items) {
+    if (done.has(it.m.key)) { onProgress(++i, items.length); continue; } done.add(it.m.key);
     const to = it.to.trim(), lk = to.toLowerCase(), target = taken.get(lk);
     let note = "";
     if (target && target !== it.m.key) { await mergeMolecule(it.m.key, target); note = MERGED + (molecules.get(target)?.name || to); merged++; }
